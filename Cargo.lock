@@ -1529,7 +1529,7 @@ dependencies = [
 
 [[package]]
 name = "mlvpn"
-version = "26.1123.1850"
+version = "26.1207.1729"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
