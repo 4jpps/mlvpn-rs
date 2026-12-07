@@ -35,6 +35,17 @@ use std::time::{Duration, Instant};
 /// for the full hysteresis this feeds into.
 const PRIMARY_SWITCH_MARGIN: f64 = 0.2;
 
+/// Drop links in a loss hold (`monitor::update_loss_hold`) from the
+/// rotation, unless that would leave nothing: a held link still beats
+/// none, the same "never refuse to send" rule as `select`'s fallback.
+fn without_held_links(up: Vec<(usize, f64)>, links: &[Link]) -> Vec<(usize, f64)> {
+    let held = |i: usize| links[i].stats.loss_hold_since.is_some();
+    if up.iter().all(|&(i, _)| held(i)) {
+        return up;
+    }
+    up.into_iter().filter(|&(i, _)| !held(i)).collect()
+}
+
 struct SwrrEntry {
     link_index: usize,
     /// `monitor::score` as of the last `refresh()`.
@@ -323,6 +334,7 @@ impl Scheduler {
             .map(|(i, l)| (i, monitor::score(l)))
             .filter(|(_, w)| *w > 0.0)
             .collect();
+        let up_indices = without_held_links(up_indices, links);
         self.refresh_from_scores(&up_indices, cfg, peer_primary_index);
         // Rebuild rather than patch in place: link membership and scores
         // both change over time, and this runs at probe-interval
@@ -639,6 +651,22 @@ impl Default for Scheduler {
 
 #[cfg(test)]
 mod tests {
+
+    #[tokio::test]
+    async fn held_links_sit_out_unless_every_link_is_held() {
+        use crate::link::{LinkState, LinkStats, test_link_for_state_transitions};
+        let mut a = test_link_for_state_transitions(LinkState::Up, LinkStats::new(0.2)).await;
+        let b = test_link_for_state_transitions(LinkState::Up, LinkStats::new(0.2)).await;
+        a.stats.loss_hold_since = Some(Instant::now());
+        let mut links = vec![a, b];
+        let up = vec![(0, 1.0), (1, 0.5)];
+        assert_eq!(without_held_links(up.clone(), &links), vec![(1, 0.5)]);
+        links[1].stats.loss_hold_since = Some(Instant::now());
+        assert_eq!(without_held_links(up.clone(), &links), up);
+        // The only usable link is held: it keeps carrying traffic.
+        assert_eq!(without_held_links(vec![(0, 1.0)], &links), vec![(0, 1.0)]);
+    }
+
     #[test]
     fn primary_flag_tracks_published_primary() {
         let mut sched = Scheduler::new();

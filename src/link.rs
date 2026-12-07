@@ -173,9 +173,13 @@ pub struct LinkStats {
     last_rtt_ms: Option<f64>,
     pub consecutive_misses: u32,
     pub consecutive_hits: u32,
-    /// Raw probe outcomes for the automatic-report trigger only; never read by the scheduler.
+    /// Raw probe outcomes: the automatic-report trigger and the loss hold
+    /// (`monitor::update_loss_hold`) read these, not the loss EWMA.
     pub probe_window: crate::autoreport::ProbeWindow,
     pub down_transitions: crate::autoreport::DownTransitions,
+    /// Set while the link is held out of the rotation for loss or flapping
+    /// (`monitor::update_loss_hold`): the last time an entry condition held.
+    pub loss_hold_since: Option<Instant>,
     pub rx_bytes_since_last_sample: u64,
     pub last_rx_throughput_sample: Instant,
     pub tx_bytes_since_last_sample: u64,
@@ -278,6 +282,7 @@ impl LinkStats {
             consecutive_hits: 0,
             probe_window: Default::default(),
             down_transitions: Default::default(),
+            loss_hold_since: None,
             rx_bytes_since_last_sample: 0,
             last_rx_throughput_sample: Instant::now(),
             tx_bytes_since_last_sample: 0,

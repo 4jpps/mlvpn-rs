@@ -362,6 +362,10 @@ pub struct LinkSnapshot {
     /// that predates this field.
     #[serde(default)]
     pub admin_disabled: bool,
+    /// Held out of the rotation for loss or flapping (`loss_hold_*` in the
+    /// scheduler config). `false` from a daemon that predates this field.
+    #[serde(default)]
+    pub loss_hold: bool,
     /// This process's own SWRR weight for the link right now (0 when not
     /// Up); mirrors what the scheduler is actually doing with traffic.
     pub score: f64,
@@ -677,6 +681,7 @@ mod tests {
             state: "up".to_string(),
             is_primary: true,
             admin_disabled: false,
+            loss_hold: false,
             score: 1.5,
             state_duration_ms: 12_345,
             tx_bytes: 1_000_000,

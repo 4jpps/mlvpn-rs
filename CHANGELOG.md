@@ -10,6 +10,12 @@ For implementation detail beyond what's here, read the code -- most
 modules and non-trivial functions have doc comments explaining the
 design, and `ARCHITECTURE.md` covers the system as a whole.
 
+## [Unreleased]
+
+### Added
+
+- **Loss hold: a link losing heavy traffic, or bouncing Up/Down, sits out until it's clean.** On 2026-12-06/07 bgp-home's Comcast link lost 20-80% in bursts for hours. The loss EWMA read "recovered" after one good probe, and Down needs `down_threshold` misses in a row, so Comcast kept most of its share and the office saw outages while T-Mobile was clean. Now a link that is Up and loses >= 10% of probes (and >= 6) over the last 60 s, or goes Down twice in 10 minutes, leaves the rotation. It comes back after 3 minutes with no entry condition and <= 2% loss over that span. A held link is never skipped when every usable link is held. The raw probe outcomes come from the auto-report windows, so there is no new measurement. Config: `[scheduler] loss_hold_*` (on by default). Status: `loss_hold` per link on the control socket, and `HELD` / `DISABLED` on the diagnostic dump's link line. VM test (two links in netns, one with 3 s of 70% loss every 12 s for 6 min, 50 pps through the tunnel): tunnel loss 15.2% -> 1.1%. Files: `src/monitor.rs` (`update_loss_hold`), `src/scheduler.rs` (`without_held_links`), `src/config.rs`, `src/link.rs`, `src/ipc.rs`, `src/control.rs`, `src/diag.rs`.
+
 ## [26.11.23.1850] - 2026-11-23
 
 Stable release of everything below (betas 4-16 of 0.7.7, already running on both routers as beta16), now with a date version (Jeff 2026-11-22: YY.MM.DD.hhmm = release time). Packages use the Cargo form `26.1123.1850`, which sorts above 0.7.7, so apt/dnf upgrade as usual.

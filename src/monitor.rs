@@ -97,6 +97,75 @@ pub fn update_link_state(link: &mut Link, cfg: &SchedulerConfig) {
             "link state changed"
         );
     }
+    match update_loss_hold(link, cfg, Instant::now()) {
+        Some(true) => tracing::warn!(
+            link = %link.config.name,
+            "link held out of the rotation for loss or flapping until it is clean again"
+        ),
+        Some(false) => {
+            tracing::info!(link = %link.config.name, "link back in the rotation after a clean spell")
+        }
+        None => {}
+    }
+}
+
+/// Loss hold: decide whether `link` should sit out of the rotation for
+/// heavy loss or flapping. Reads raw probe outcomes (`probe_window`,
+/// `down_transitions`), not the loss EWMA, which swings from "83%" to
+/// "recovered" within a second on a bursty link. Returns `Some(true)` when
+/// the hold starts, `Some(false)` when it ends, `None` otherwise. The
+/// scheduler decides whether a held link is really skipped (never the last
+/// usable one); see `Scheduler::refresh`.
+pub fn update_loss_hold(link: &mut Link, cfg: &SchedulerConfig, now: Instant) -> Option<bool> {
+    let was_held = link.stats.loss_hold_since.is_some();
+    if !cfg.loss_hold_enabled {
+        link.stats.loss_hold_since = None;
+        return was_held.then_some(false);
+    }
+    let pct = |n: usize, m: usize| {
+        if n == 0 {
+            0.0
+        } else {
+            m as f64 * 100.0 / n as f64
+        }
+    };
+    let (n, missed) = link
+        .stats
+        .probe_window
+        .counts(now, Duration::from_secs(cfg.loss_hold_window_secs));
+    let lossy = link.state == LinkState::Up
+        && missed >= cfg.loss_hold_enter_misses.max(1)
+        && pct(n, missed) >= cfg.loss_hold_enter_pct;
+    let flapping = cfg.loss_hold_flaps > 0
+        && link
+            .stats
+            .down_transitions
+            .count_within(now, Duration::from_secs(cfg.loss_hold_flap_window_secs))
+            >= cfg.loss_hold_flaps;
+    if lossy || flapping {
+        link.stats.loss_hold_since = Some(now);
+        return (!was_held).then_some(true);
+    }
+    let since = link.stats.loss_hold_since?;
+    let release = Duration::from_secs(cfg.loss_hold_release_secs);
+    // The probe window is cleared when a link comes back Up, so its age is
+    // how long the link has been Up: it must cover the whole release span.
+    let covered = link
+        .stats
+        .probe_window
+        .age(now)
+        .is_some_and(|a| a >= release);
+    let (n, missed) = link.stats.probe_window.counts(now, release);
+    if link.state == LinkState::Up
+        && now.saturating_duration_since(since) >= release
+        && covered
+        && n >= 10
+        && pct(n, missed) <= cfg.loss_hold_release_pct
+    {
+        link.stats.loss_hold_since = None;
+        return Some(false);
+    }
+    None
 }
 
 /// Composite score used by the scheduler's weighted round robin. Higher is
@@ -145,6 +214,145 @@ pub fn score(link: &Link) -> f64 {
 
 #[cfg(test)]
 mod tests {
+
+    /// Loss-hold test link: Up, with probes every 200 ms from `start` for
+    /// `secs` seconds; `miss(k)` says whether probe k (0-based) was lost.
+    async fn probed_link(
+        start: Instant,
+        secs: u64,
+        miss: impl Fn(u64) -> bool,
+    ) -> crate::link::Link {
+        use crate::link::{LinkState, LinkStats, test_link_for_state_transitions};
+        let mut link = test_link_for_state_transitions(LinkState::Up, LinkStats::new(0.2)).await;
+        add_probes(&mut link, start, 0, secs, miss);
+        link
+    }
+
+    fn add_probes(
+        link: &mut crate::link::Link,
+        start: Instant,
+        from: u64,
+        to: u64,
+        miss: impl Fn(u64) -> bool,
+    ) {
+        for k in from * 5..to * 5 {
+            let t = start + Duration::from_millis(k * 200);
+            link.stats.probe_window.record(t, !miss(k));
+        }
+    }
+
+    /// Bursts like Comcast's on 2026-12-07: a few seconds of heavy loss
+    /// every ~15 s, clean in between (about 20% overall).
+    fn bursty(k: u64) -> bool {
+        k % 75 < 15
+    }
+
+    #[tokio::test]
+    async fn bursty_loss_puts_a_link_on_hold() {
+        let t0 = Instant::now();
+        let cfg = SchedulerConfig::default();
+        let mut link = probed_link(t0, 60, bursty).await;
+        assert_eq!(
+            update_loss_hold(&mut link, &cfg, t0 + Duration::from_secs(60)),
+            Some(true)
+        );
+        assert!(link.stats.loss_hold_since.is_some());
+    }
+
+    #[tokio::test]
+    async fn a_few_stray_misses_do_not_hold() {
+        let t0 = Instant::now();
+        let cfg = SchedulerConfig::default();
+        let mut link = probed_link(t0, 60, |k| k % 100 == 0).await; // 3 of 300
+        assert_eq!(
+            update_loss_hold(&mut link, &cfg, t0 + Duration::from_secs(60)),
+            None
+        );
+        assert!(link.stats.loss_hold_since.is_none());
+    }
+
+    #[tokio::test]
+    async fn hold_ends_only_after_a_long_clean_spell() {
+        let t0 = Instant::now();
+        let cfg = SchedulerConfig::default();
+        let s = |x| t0 + Duration::from_secs(x);
+        let mut link = probed_link(t0, 60, bursty).await;
+        assert_eq!(update_loss_hold(&mut link, &cfg, s(60)), Some(true));
+        // Clean from 60 s on. Two bursts (30-33 s, 45-48 s) keep the 60 s
+        // entry window over 10% until 90 s; the release needs 180 s more.
+        for t in (70..=260).step_by(10) {
+            add_probes(&mut link, t0, t - 10, t, |_| false);
+            assert_eq!(
+                update_loss_hold(&mut link, &cfg, s(t)),
+                None,
+                "released early at {t}s"
+            );
+        }
+        let mut released = None;
+        for t in (270..=400).step_by(10) {
+            add_probes(&mut link, t0, t - 10, t, |_| false);
+            if update_loss_hold(&mut link, &cfg, s(t)) == Some(false) {
+                released = Some(t);
+                break;
+            }
+        }
+        assert_eq!(released, Some(270));
+        assert!(link.stats.loss_hold_since.is_none());
+    }
+
+    #[tokio::test]
+    async fn a_new_burst_while_held_restarts_the_clock() {
+        let t0 = Instant::now();
+        let cfg = SchedulerConfig::default();
+        let s = |x| t0 + Duration::from_secs(x);
+        let mut link = probed_link(t0, 60, bursty).await;
+        update_loss_hold(&mut link, &cfg, s(60));
+        add_probes(&mut link, t0, 60, 200, |_| false);
+        add_probes(&mut link, t0, 200, 215, |_| true);
+        assert_eq!(update_loss_hold(&mut link, &cfg, s(215)), None);
+        for t in (225..=385).step_by(10) {
+            add_probes(&mut link, t0, t - 10, t, |_| false);
+            assert_eq!(update_loss_hold(&mut link, &cfg, s(t)), None, "at {t}s");
+            assert!(link.stats.loss_hold_since.is_some(), "released at {t}s");
+        }
+    }
+
+    #[tokio::test]
+    async fn flapping_puts_a_link_on_hold() {
+        let t0 = Instant::now();
+        let cfg = SchedulerConfig::default();
+        let mut link = probed_link(t0, 60, |_| false).await;
+        link.stats
+            .down_transitions
+            .record(t0 + Duration::from_secs(10));
+        assert_eq!(
+            update_loss_hold(&mut link, &cfg, t0 + Duration::from_secs(60)),
+            None
+        );
+        link.stats
+            .down_transitions
+            .record(t0 + Duration::from_secs(40));
+        assert_eq!(
+            update_loss_hold(&mut link, &cfg, t0 + Duration::from_secs(60)),
+            Some(true)
+        );
+    }
+
+    #[tokio::test]
+    async fn loss_hold_can_be_turned_off() {
+        let t0 = Instant::now();
+        let cfg = SchedulerConfig {
+            loss_hold_enabled: false,
+            ..Default::default()
+        };
+        let mut link = probed_link(t0, 60, bursty).await;
+        assert_eq!(
+            update_loss_hold(&mut link, &cfg, t0 + Duration::from_secs(60)),
+            None
+        );
+        assert!(link.stats.loss_hold_since.is_none());
+    }
+
     use super::*;
 
     #[test]

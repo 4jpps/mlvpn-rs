@@ -492,6 +492,36 @@ pub struct SchedulerConfig {
     /// there's no cached rate yet to verify against.
     #[serde(default = "default_active_bandwidth_reramp_interval_secs")]
     pub active_bandwidth_reramp_interval_secs: u64,
+    /// Loss hold (2026-12-07): take a link that is Up but losing a lot of
+    /// packets, or bouncing Up/Down, out of the rotation until it has been
+    /// clean for a while. Without it a link losing 20-80% in bursts kept
+    /// most of its share: the loss EWMA reads "recovered" after one good
+    /// probe, and Down needs `down_threshold` misses in a row. Never holds
+    /// the last usable link (see `Scheduler::refresh`). On by default.
+    #[serde(default = "default_true")]
+    pub loss_hold_enabled: bool,
+    /// Window (seconds) the hold's entry check counts raw probes over.
+    #[serde(default = "default_loss_hold_window_secs")]
+    pub loss_hold_window_secs: u64,
+    /// Enter the hold at this loss over `loss_hold_window_secs`...
+    #[serde(default = "default_loss_hold_enter_pct")]
+    pub loss_hold_enter_pct: f64,
+    /// ...with at least this many missed probes (one stray miss on a
+    /// sparse window is not a verdict).
+    #[serde(default = "default_loss_hold_enter_misses")]
+    pub loss_hold_enter_misses: usize,
+    /// Also enter the hold after this many Up->Down transitions within
+    /// `loss_hold_flap_window_secs`; 0 turns the flap check off.
+    #[serde(default = "default_loss_hold_flaps")]
+    pub loss_hold_flaps: u32,
+    #[serde(default = "default_loss_hold_flap_window_secs")]
+    pub loss_hold_flap_window_secs: u64,
+    /// Leave the hold only after this many seconds with no entry condition
+    /// and the probes over that same span at or under `loss_hold_release_pct`.
+    #[serde(default = "default_loss_hold_release_secs")]
+    pub loss_hold_release_secs: u64,
+    #[serde(default = "default_loss_hold_release_pct")]
+    pub loss_hold_release_pct: f64,
 }
 
 fn default_down_threshold() -> u32 {
@@ -533,6 +563,30 @@ fn default_active_bandwidth_probe_interval_secs() -> u64 {
 fn default_active_bandwidth_probe_duration_secs() -> u64 {
     2
 }
+fn default_true() -> bool {
+    true
+}
+fn default_loss_hold_window_secs() -> u64 {
+    60
+}
+fn default_loss_hold_enter_pct() -> f64 {
+    10.0
+}
+fn default_loss_hold_enter_misses() -> usize {
+    6
+}
+fn default_loss_hold_flaps() -> u32 {
+    2
+}
+fn default_loss_hold_flap_window_secs() -> u64 {
+    600
+}
+fn default_loss_hold_release_secs() -> u64 {
+    180
+}
+fn default_loss_hold_release_pct() -> f64 {
+    2.0
+}
 fn default_active_bandwidth_reramp_interval_secs() -> u64 {
     1800
 }
@@ -563,6 +617,14 @@ impl Default for SchedulerConfig {
             active_bandwidth_probe_interval_secs: default_active_bandwidth_probe_interval_secs(),
             active_bandwidth_probe_duration_secs: default_active_bandwidth_probe_duration_secs(),
             active_bandwidth_reramp_interval_secs: default_active_bandwidth_reramp_interval_secs(),
+            loss_hold_enabled: true,
+            loss_hold_window_secs: default_loss_hold_window_secs(),
+            loss_hold_enter_pct: default_loss_hold_enter_pct(),
+            loss_hold_enter_misses: default_loss_hold_enter_misses(),
+            loss_hold_flaps: default_loss_hold_flaps(),
+            loss_hold_flap_window_secs: default_loss_hold_flap_window_secs(),
+            loss_hold_release_secs: default_loss_hold_release_secs(),
+            loss_hold_release_pct: default_loss_hold_release_pct(),
         }
     }
 }

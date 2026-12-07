@@ -39,11 +39,21 @@ pub fn format_dump(snapshot: &Snapshot, trigger: &str) -> String {
     }
     for l in &snapshot.links {
         out.push_str(&format!(
-            "{name}: state={state} up_for={dur}ms score={score:.2}\n",
+            "{name}: state={state} up_for={dur}ms score={score:.2}{hold}{off}\n",
             name = l.name,
             state = l.state,
             dur = l.state_duration_ms,
             score = l.score,
+            hold = if l.loss_hold {
+                " HELD (loss/flapping)"
+            } else {
+                ""
+            },
+            off = if l.admin_disabled {
+                " DISABLED (set-link)"
+            } else {
+                ""
+            },
         ));
         out.push_str(&format!(
             "  local:  rtt={rtt} jitter={jitter} loss={loss} rx={rx} tx={tx} active_bw={bw} \
@@ -256,6 +266,7 @@ mod tests {
             state: "up".to_string(),
             is_primary: false,
             admin_disabled: false,
+            loss_hold: false,
             score: 0.75,
             state_duration_ms: 12_345,
             tx_bytes: 1_000,

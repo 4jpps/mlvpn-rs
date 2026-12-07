@@ -327,6 +327,7 @@ async fn build_snapshot(
                 state: link.state.as_str().to_string(),
                 is_primary: primary_idx == Some(idx),
                 admin_disabled: link.admin_disabled,
+                loss_hold: link.stats.loss_hold_since.is_some(),
                 score: crate::monitor::score(link),
                 state_duration_ms: link.state_since.elapsed().as_millis() as u64,
                 tx_bytes: link.stats.tx_bytes,
