@@ -46,6 +46,7 @@ fn without_held_links(up: Vec<(usize, f64)>, links: &[Link]) -> Vec<(usize, f64)
     up.into_iter().filter(|&(i, _)| !held(i)).collect()
 }
 
+/// Per-link entry in the smooth weighted round-robin table.
 struct SwrrEntry {
     link_index: usize,
     /// `monitor::score` as of the last `refresh()`.
@@ -123,6 +124,7 @@ const SEND_FAILED_PENALTY: Duration = Duration::from_millis(500);
 /// policed link would defeat its delivery-driven weight cut.
 const PENALTY_FALLBACK_MIN_DELIVERY: f64 = 0.5;
 
+/// Sentinel stored in the shared flag when there is no primary link.
 const NO_PRIMARY: usize = usize::MAX;
 
 /// Cheap, lock-free read of the scheduler's current primary link.
@@ -135,6 +137,8 @@ impl PrimaryFlag {
     }
 }
 
+/// Chooses which link carries each outgoing packet, using smooth weighted
+/// round robin over link quality, congestion and delivery feedback.
 pub struct Scheduler {
     entries: Vec<SwrrEntry>,
     rate_limits: HashMap<usize, RateLimitState>,
@@ -181,6 +185,7 @@ impl Scheduler {
         }
     }
 
+    /// Records the primary link locally and publishes it for lock-free readers.
     fn set_primary(&mut self, primary: Option<usize>) {
         self.primary = primary;
         self.primary_published
@@ -221,6 +226,7 @@ impl Scheduler {
         self.penalize(idx, SEND_FAILED_PENALTY);
     }
 
+    /// Marks link `idx` as full for `dur`. An existing penalty is only extended, never shortened.
     fn penalize(&mut self, idx: usize, dur: Duration) {
         let until = Instant::now() + dur;
         match self.penalized.iter_mut().find(|(i, _)| *i == idx) {
@@ -523,6 +529,8 @@ impl Scheduler {
         None
     }
 
+    /// One step of smooth weighted round robin: every link gains its weight, the
+    /// highest current weight wins, and the winner is reduced by the total.
     fn swrr_pick(&mut self) -> usize {
         let total: f64 = self.entries.iter().map(|e| e.effective_weight).sum();
         for e in self.entries.iter_mut() {

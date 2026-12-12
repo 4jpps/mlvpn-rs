@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use std::collections::{BTreeSet, VecDeque};
 use std::time::Instant;
 
+/// Number of daemon events kept for the API.
 pub const EVENT_CAPACITY: usize = 500;
 /// 5 minutes at the daemon's 500 ms snapshot cadence.
 pub const HISTORY_CAPACITY: usize = 600;
@@ -35,6 +36,7 @@ pub struct HistorySample {
     pub links: Vec<LinkSample>,
 }
 
+/// State shared between the thread reading daemon snapshots and the HTTP handlers.
 #[derive(Default)]
 pub struct Shared {
     pub snapshot: Option<Snapshot>,
@@ -58,6 +60,7 @@ impl Shared {
         self.disabled_by_web.clear();
     }
 
+    /// Records a link toggled from the dashboard.
     pub fn note_admin(&mut self, link: &str, disabled: bool) {
         if disabled {
             self.disabled_by_web.insert(link.to_string());
@@ -66,10 +69,12 @@ impl Shared {
         }
     }
 
+    /// Number of links in the latest snapshot.
     pub fn link_count(&self) -> usize {
         self.snapshot.as_ref().map_or(0, |s| s.links.len())
     }
 
+    /// Stores a new snapshot, adding its new events and a history sample.
     pub fn ingest(&mut self, mut snapshot: Snapshot) {
         for ev in snapshot.new_events.drain(..) {
             if self.events.len() == EVENT_CAPACITY {
@@ -126,6 +131,7 @@ pub struct UiInfo<'a> {
     pub who: &'a str,
 }
 
+/// Serves read-only GET and HEAD requests: the dashboard page and the JSON API.
 pub fn handle(state: &Shared, req: &Request, ui: &UiInfo) -> Response {
     debug_assert!(matches!(req.method, Method::Get | Method::Head));
     match req.path.as_str() {

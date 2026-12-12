@@ -23,6 +23,7 @@ pub struct ProbeTracker {
 }
 
 impl ProbeTracker {
+    /// Creates a tracker; probes unanswered after `timeout` are treated as lost.
     pub fn new(timeout: Duration) -> Self {
         Self {
             outstanding: HashMap::new(),
@@ -30,6 +31,7 @@ impl ProbeTracker {
         }
     }
 
+    /// Records that probe `probe_seq` was just sent.
     pub fn record_sent(&mut self, probe_seq: u32) {
         self.outstanding.insert(probe_seq, Instant::now());
     }

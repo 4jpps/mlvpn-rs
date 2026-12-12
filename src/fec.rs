@@ -162,6 +162,7 @@ pub struct FecSender {
 }
 
 impl FecSender {
+    /// Creates a sender that emits `parity_count` parity shares (1 = P only, 2 = P and Q) per group of `group_size` frames.
     pub fn new(group_size: u8, parity_count: u8) -> Self {
         Self {
             group_size: group_size as usize,
@@ -324,6 +325,7 @@ pub enum ParityKind {
     Q,
 }
 
+/// Result of trying to repair a group from the frames and parity received so far.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RecoveryOutcome {
     /// One member (or, with both shares, two) was missing and has been
@@ -501,12 +503,14 @@ struct ShareSet {
     q: Option<FecParityPayload>,
 }
 
+/// A group waiting for more frames or parity before it can be repaired.
 struct ParkedGroup {
     at: Instant,
     shares: ShareSet,
     missing: Vec<u64>,
 }
 
+/// Internal outcome of evaluating one parked group.
 enum Eval {
     Recovered(Vec<(u64, Vec<u8>)>),
     AlreadyComplete,
@@ -645,6 +649,7 @@ impl FecRecoveryBuffer {
         }
     }
 
+    /// Keeps an incomplete group for later, evicting the oldest if too many are parked.
     fn park(&mut self, key: u64, shares: ShareSet, missing: Vec<u64>) {
         if self.parked.len() >= MAX_PARKED_GROUPS
             && let Some(oldest) = self
@@ -669,6 +674,7 @@ impl FecRecoveryBuffer {
         );
     }
 
+    /// Forgets a parked group and its per-sequence index entries.
     fn drop_parked(&mut self, key: u64) {
         if let Some(g) = self.parked.remove(&key) {
             for seq in &g.missing {

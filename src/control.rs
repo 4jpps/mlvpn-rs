@@ -58,6 +58,7 @@ use tokio::net::{UnixListener, UnixStream};
 use tokio::sync::mpsc;
 use tokio::time::interval;
 
+/// How often a `Snapshot` is sent to each connected monitoring client.
 const SNAPSHOT_INTERVAL_MS: u64 = 500;
 
 /// Serializes the umask-around-bind sections below. `umask(2)` is
@@ -216,6 +217,8 @@ pub(crate) async fn serve(
     }
 }
 
+/// Serves one monitoring client on the stats socket: streams snapshots until
+/// the client disconnects.
 #[allow(clippy::too_many_arguments)]
 async fn serve_client(
     mut stream: UnixStream,
@@ -279,6 +282,7 @@ async fn serve_client(
     }
 }
 
+/// Collects current link, scheduler, FEC and log state into one `ipc::Snapshot`.
 #[allow(clippy::too_many_arguments)]
 async fn build_snapshot(
     links: &Links,
@@ -1302,8 +1306,10 @@ const DIAGNOSTICS_WATCH_INTERVAL_SECS: u64 = 5;
 /// that event's ticket instead of filing their own.
 const DIAGNOSTICS_EVENT_JOIN: Duration = Duration::from_secs(60);
 
+/// Window used to count recent link flaps when deciding on a flap report.
 const DIAGNOSTICS_FLAP_WINDOW: Duration = Duration::from_secs(600);
 
+/// Formats a duration as `1h05m`, `3m20s` or seconds, for report text.
 fn fmt_dur(d: Duration) -> String {
     let s = d.as_secs();
     if s >= 3600 {
@@ -1557,6 +1563,7 @@ fn unix_now_secs() -> u64 {
         .as_secs()
 }
 
+/// Writes the persisted automatic-report state as JSON, creating the parent directory.
 fn write_state_file(
     path: &Path,
     state: &crate::autoreport::PersistedEvents,

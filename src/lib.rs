@@ -9,32 +9,59 @@
 //! this crate is not published, and its `Cargo.toml` has no `[lib]`
 //! consumers outside `src/main.rs` and `src/bin/mlvpn-tui.rs`.
 
+/// Decision logic for automatic loss reports.
 pub mod autoreport;
+/// Config file loading and validation.
 pub mod config;
+/// Per-link congestion tracking used by the scheduler.
 pub mod congestion;
+/// Local monitoring and command sockets.
 pub mod control;
+/// Static keypair generation and parsing.
 pub mod crypto;
+/// Per-link delivery feedback (what we send vs. what the peer receives).
 pub mod delivery;
+/// Text diagnostic dump for bug reports.
 pub mod diag;
+/// Submission of diagnostic bundles as support tickets.
 pub mod diagnostics;
+/// Central error type.
 pub mod error;
+/// Structured daemon events.
 pub mod events;
+/// XOR forward-error-correction logic.
 pub mod fec;
+/// Firewall setup for inbound link ports.
 pub mod firewall;
+/// JSON schema shared by the daemon and its monitoring clients.
 pub mod ipc;
+/// One bonded physical uplink: socket, state and statistics.
 pub mod link;
+/// In-memory ring of recent log lines.
 pub mod logbuf;
+/// Link-quality statistics and Up/Down decisions.
 pub mod monitor;
+/// TCP MSS clamping.
 pub mod mss;
+/// Latest per-link stats reported by the peer.
 pub mod peerstats;
+/// Dropping privileges after startup.
 pub mod privilege;
+/// Host load, memory and uptime from /proc.
 pub mod procstats;
+/// Wire format of mlvpn frames.
 pub mod protocol;
+/// Packet scheduling across links.
 pub mod scheduler;
+/// TUN device counters from sysfs.
 pub mod sysfs_net;
+/// Derived tunnel telemetry for monitoring consumers.
 pub mod telemetry;
+/// The running data path.
 pub mod tunnel;
+/// Tunnel-level throughput self-test.
 pub mod tunneltest;
+/// Per-link WireGuard transport.
 pub mod wireguard;
 
 /// The date version people see (YY.MM.DD.hhmm, Jeff 2026-11-22; Cargo.toml holds YY.MMDD.hhmm, build.rs

@@ -22,7 +22,9 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// Number of events kept in memory.
 const EVENT_RING_CAPACITY: usize = 1000;
+/// Minimum time between events for the same counter.
 const COUNTER_THROTTLE_MS: u64 = 2_000;
 /// A throttle window's worth of late frames below this is ordinary
 /// cross-link jitter, not worth an event.
@@ -30,6 +32,7 @@ const REORDER_WARN_MIN: u64 = 50;
 const LOSSY_ENTER_PCT: f64 = 5.0;
 const LOSSY_EXIT_PCT: f64 = 2.0;
 
+/// Kind of event recorded in the event ring.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EventKind {
     LinkUp,
@@ -91,6 +94,7 @@ impl EventKind {
     }
 }
 
+/// Event severity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Severity {
     Info,
@@ -108,6 +112,7 @@ impl Severity {
     }
 }
 
+/// An event as produced by the detector, before the ring assigns it a sequence number and timestamp.
 #[derive(Debug, Clone)]
 pub struct NewEvent {
     pub kind: EventKind,
@@ -117,6 +122,7 @@ pub struct NewEvent {
     pub fields: BTreeMap<String, String>,
 }
 
+/// Fixed-size in-memory ring of recent events, readable by sequence number.
 pub struct EventRing {
     entries: Mutex<VecDeque<EventRecord>>,
     next_seq: AtomicU64,
@@ -132,6 +138,7 @@ impl EventRing {
         }
     }
 
+    /// Adds an event, stamping it with the next sequence number and the current time.
     pub fn push(&self, ev: NewEvent) {
         let seq = self.next_seq.fetch_add(1, Ordering::Relaxed);
         let unix_ts_ms = SystemTime::now()
@@ -153,6 +160,7 @@ impl EventRing {
         });
     }
 
+    /// Returns events with a sequence number greater than `since`.
     pub fn entries_since(&self, since: u64) -> Vec<EventRecord> {
         let entries = self.entries.lock().unwrap();
         entries.iter().filter(|e| e.seq > since).cloned().collect()
@@ -179,6 +187,7 @@ pub struct LinkObs {
     pub handshake_age_ms: Option<u64>,
 }
 
+/// One observation of daemon state for the detector to compare with the previous one.
 #[derive(Debug, Clone)]
 pub struct Obs {
     pub now_ms: u64,
@@ -207,6 +216,7 @@ struct LinkTrack {
 type CounterKey = (EventKind, usize);
 const GLOBAL: usize = usize::MAX;
 
+/// Compares successive observations and emits events when link state or counters change.
 #[derive(Default)]
 pub struct EventDetector {
     seeded: bool,

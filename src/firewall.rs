@@ -36,6 +36,7 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 use std::process::Command;
 
+/// Firewall tools this command can drive.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Backend {
     Firewalld,
@@ -65,6 +66,7 @@ impl Backend {
     }
 }
 
+/// Whether to open or close the ports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Action {
     Add,
@@ -82,6 +84,7 @@ pub struct PlannedCommand {
 }
 
 impl PlannedCommand {
+    /// Creates a command with a human-readable label for dry-run output.
     fn new(label: impl Into<String>, program: &str, args: Vec<String>) -> Self {
         Self {
             label: label.into(),
@@ -258,6 +261,7 @@ fn plan_commands(
     }
 }
 
+/// Builds the `firewall-cmd` commands to open or close each UDP port.
 fn plan_firewalld(ports: &BTreeSet<u16>, action: Action) -> Vec<PlannedCommand> {
     let flag = match action {
         Action::Add => "--add-port",
@@ -281,6 +285,7 @@ fn plan_firewalld(ports: &BTreeSet<u16>, action: Action) -> Vec<PlannedCommand> 
     cmds
 }
 
+/// Builds the `ufw` commands to open or close each UDP port.
 fn plan_ufw(ports: &BTreeSet<u16>, action: Action) -> Vec<PlannedCommand> {
     ports
         .iter()
@@ -303,6 +308,7 @@ fn plan_ufw(ports: &BTreeSet<u16>, action: Action) -> Vec<PlannedCommand> {
         .collect()
 }
 
+/// Builds the `iptables` commands to open or close each UDP port.
 fn plan_iptables(ports: &BTreeSet<u16>, action: Action) -> Result<Vec<PlannedCommand>> {
     let mut out = Vec::new();
     for &p in ports {

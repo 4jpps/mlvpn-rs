@@ -41,6 +41,7 @@ use std::time::{Duration, Instant};
 use tokio::net::UdpSocket;
 use tokio::sync::{Mutex as AsyncMutex, Notify, RwLock as AsyncRwLock};
 
+/// Health of a link as decided by the probe monitor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LinkState {
     /// Never successfully probed since startup or since last Down.
@@ -119,6 +120,7 @@ impl Ewma {
     }
 }
 
+/// Running per-link statistics: RTT, jitter, loss and throughput.
 #[derive(Debug, Clone)]
 pub struct LinkStats {
     pub rtt_ms: Ewma,
@@ -885,6 +887,8 @@ pub async fn snapshot_scores(links: &Links) -> Vec<LinkScore> {
     out
 }
 
+/// One bonded physical uplink: a UDP socket bound to a network interface,
+/// its WireGuard transport and its statistics. Cloning shares the same link.
 #[derive(Clone)]
 pub struct Link {
     pub id: u8,
@@ -2083,6 +2087,7 @@ impl Default for RxBatch {
 }
 
 impl RxBatch {
+    /// Returns the datagram stored in `slot` of this batch.
     pub fn frame(&self, slot: usize) -> &[u8] {
         &self.frames[slot]
     }

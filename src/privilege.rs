@@ -66,6 +66,7 @@
 use crate::error::{MlvpnError, Result};
 use nix::unistd::{setgid, setgroups, setuid};
 
+/// User and group to switch to after privileged setup.
 pub struct DropTarget {
     pub user: String,
     pub group: String,
@@ -80,6 +81,7 @@ impl Default for DropTarget {
     }
 }
 
+/// Drops from root to `target`. Does nothing if the process is not root.
 pub fn drop_privileges(target: &DropTarget) -> Result<()> {
     if !nix::unistd::geteuid().is_root() {
         tracing::info!(

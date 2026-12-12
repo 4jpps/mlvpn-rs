@@ -29,6 +29,7 @@ use std::fs;
 use std::path::Path;
 use zeroize::Zeroize;
 
+/// Noise handshake pattern used by each link's WireGuard transport.
 pub const NOISE_PATTERN: &str = "Noise_IK_25519_ChaChaPoly_BLAKE2s";
 
 /// Curve25519 static keypair, held only as long as needed and zeroized on
@@ -134,6 +135,7 @@ impl Clone for LocalPrivateKey {
     }
 }
 
+/// Decodes a base64 public key and checks that it is exactly 32 bytes.
 pub fn decode_public_key(b64: &str) -> Result<[u8; 32]> {
     let bytes = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, b64.trim())
         .map_err(|e| MlvpnError::Config(format!("public key is not valid base64: {e}")))?;

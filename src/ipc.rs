@@ -21,6 +21,7 @@
 
 use serde::{Deserialize, Serialize};
 
+/// One full status report sent over the monitoring socket as a line of JSON.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Snapshot {
     pub tunnel_name: String,
@@ -94,6 +95,7 @@ pub struct TelemetrySnapshot {
     pub process: ProcessSnapshot,
 }
 
+/// FEC settings as shown to monitoring clients.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct FecConfigSnapshot {
@@ -341,6 +343,7 @@ fn default_congestion_factor() -> f64 {
     1.0
 }
 
+/// Per-link section of a `Snapshot`.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct LinkSnapshot {
     pub name: String,

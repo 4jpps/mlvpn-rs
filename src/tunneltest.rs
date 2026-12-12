@@ -71,9 +71,14 @@ use tokio::sync::mpsc;
 /// firewalling for).
 pub const TUNNEL_TEST_PORT: u16 = 34551;
 
+/// Size of the fixed fields of a UDP test packet: test id (4), flags (1),
+/// duration in seconds (4), sender queue drops (8).
 const HEADER_LEN: usize = 4 + 1 + 4 + 8;
+/// Flag bit: last packet of the stream.
 const FLAG_DONE: u8 = 0b01;
+/// Flag bit: the sender also wants the reverse-direction test.
 const FLAG_BIDIRECTIONAL_REQUESTED: u8 = 0b10;
+/// Size of the UDP result payload (two 4-byte fields).
 const RESULT_LEN: usize = 4 + 4;
 
 /// Largest UDP payload this module ever reads -- generous relative to
@@ -160,6 +165,7 @@ struct DataPayload {
 }
 
 impl DataPayload {
+    /// Writes the fixed fields at the start of a zero-padded buffer of at least `total_len` bytes.
     fn encode_padded(&self, total_len: usize) -> Vec<u8> {
         let mut out = vec![0u8; total_len.max(HEADER_LEN)];
         out[0..4].copy_from_slice(&self.test_id.to_be_bytes());
@@ -176,6 +182,7 @@ impl DataPayload {
         out
     }
 
+    /// Parses the fixed fields; returns `None` if the buffer is too short.
     fn decode(buf: &[u8]) -> Option<Self> {
         if buf.len() < HEADER_LEN {
             return None;
@@ -202,6 +209,7 @@ struct ResultPayload {
 }
 
 impl ResultPayload {
+    /// Encodes the result for the wire.
     fn encode(&self) -> [u8; RESULT_LEN] {
         let mut out = [0u8; RESULT_LEN];
         out[0..4].copy_from_slice(&self.test_id.to_be_bytes());
@@ -209,6 +217,7 @@ impl ResultPayload {
         out
     }
 
+    /// Parses a result; returns `None` if too short.
     fn decode(buf: &[u8]) -> Option<Self> {
         if buf.len() < RESULT_LEN {
             return None;
@@ -229,8 +238,10 @@ impl ResultPayload {
 /// autonomous reverse leg of a test *we* initiated" via
 /// `TunnelTestContext::forward_result` -- see that type's doc comment.
 const TCP_HEADER_LEN: usize = 9; // test_id: u32 + flags: u8 + duration_secs: u32
+/// Flag bit in the TCP header: the sender also wants the reverse-direction test.
 const TCP_FLAG_BIDIRECTIONAL_REQUESTED: u8 = 0b1;
 
+/// Encodes the fixed TCP test header: test id, flags, duration.
 fn encode_tcp_header(
     test_id: u32,
     bidirectional_requested: bool,
@@ -247,6 +258,7 @@ fn encode_tcp_header(
     out
 }
 
+/// Parses the TCP test header into (test id, bidirectional requested, duration seconds).
 fn decode_tcp_header(buf: &[u8]) -> Option<(u32, bool, u32)> {
     if buf.len() < TCP_HEADER_LEN {
         return None;
@@ -268,12 +280,14 @@ fn decode_tcp_header(buf: &[u8]) -> Option<(u32, bool, u32)> {
 /// count directly (see `run_tcp_upload_leg`).
 const TCP_RESULT_LEN: usize = 8 + 4;
 
+/// Result sent back over a TCP test connection (see `TCP_RESULT_LEN`).
 struct TcpResultPayload {
     achieved_mbps: f64,
     retransmits: u32,
 }
 
 impl TcpResultPayload {
+    /// Encodes the result for the wire.
     fn encode(&self) -> [u8; TCP_RESULT_LEN] {
         let mut out = [0u8; TCP_RESULT_LEN];
         out[0..8].copy_from_slice(&self.achieved_mbps.to_be_bytes());
@@ -281,6 +295,7 @@ impl TcpResultPayload {
         out
     }
 
+    /// Parses a result; returns `None` if too short.
     fn decode(buf: &[u8]) -> Option<Self> {
         if buf.len() < TCP_RESULT_LEN {
             return None;
@@ -360,6 +375,7 @@ pub(crate) struct TunnelTestContext {
 }
 
 impl TunnelTestContext {
+    /// Creates an empty registry.
     pub(crate) fn new() -> Self {
         Self {
             waiters: std::sync::Mutex::new(HashMap::new()),
@@ -664,6 +680,7 @@ struct ReceiveState {
 }
 
 impl ReceiveState {
+    /// Starts with no test in progress.
     fn new() -> Self {
         Self {
             test_id: None,

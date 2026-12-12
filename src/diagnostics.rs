@@ -12,6 +12,7 @@
 
 use serde_json::json;
 
+/// Intake service used when `MLVPN_DIAGNOSTICS_URL` is not set.
 const DIAGNOSTICS_URL_DEFAULT: &str = "https://software-support.jpps.us";
 
 /// Returns the base URL to submit reports to. Reads
@@ -22,6 +23,7 @@ fn diagnostics_url() -> String {
     std::env::var("MLVPN_DIAGNOSTICS_URL").unwrap_or_else(|_| DIAGNOSTICS_URL_DEFAULT.to_string())
 }
 
+/// OS name from /etc/os-release, for the report.
 fn os_info() -> String {
     std::fs::read_to_string("/etc/os-release")
         .ok()
@@ -40,6 +42,7 @@ fn hostname() -> Option<String> {
         .map(|h| h.to_string_lossy().into_owned())
 }
 
+/// JSON body for a report: product, version, OS, host name, trigger and the bundle text.
 fn build_report_body(bundle: &str, trigger: &str, message: Option<&str>) -> serde_json::Value {
     json!({
         "product": "mlvpn-rs",
@@ -71,6 +74,7 @@ struct SubmitResponse {
     ticket_id: String,
 }
 
+/// Time limit for one report submission.
 const SUBMIT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
 
 /// Submits a diagnostic bundle to `software-support` synchronously.

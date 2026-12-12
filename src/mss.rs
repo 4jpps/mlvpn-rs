@@ -66,6 +66,7 @@ pub fn clamp_if_tcp_syn(packet: &mut [u8], mtu: u16) {
     }
 }
 
+/// Lowers the MSS option of an IPv4 TCP SYN so segments fit `mtu`; other packets are left alone.
 fn clamp_ipv4(packet: &mut [u8], mtu: u16) {
     if packet.len() < 20 {
         return;
@@ -108,6 +109,7 @@ fn clamp_ipv4(packet: &mut [u8], mtu: u16) {
     packet[tcp_start + 16..tcp_start + 18].copy_from_slice(&checksum.to_be_bytes());
 }
 
+/// IPv6 version of `clamp_ipv4`.
 fn clamp_ipv6(packet: &mut [u8], mtu: u16) {
     if packet.len() < IPV6_HEADER_LEN {
         return;
