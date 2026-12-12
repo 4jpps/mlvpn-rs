@@ -265,6 +265,7 @@ const RECONNECT_FAILURE_THRESHOLD: u32 = 5;
 /// whose interface is genuinely gone from hammering `bind()` in a tight
 /// loop, while still reconnecting promptly once it's usable again.
 const RECONNECT_BACKOFF_INITIAL_MS: u64 = 500;
+/// Upper bound for the reconnect backoff.
 const RECONNECT_BACKOFF_MAX_MS: u64 = 30_000;
 
 /// Attempt one reconnect of `handle`'s socket, logging the outcome and
@@ -326,6 +327,8 @@ async fn attempt_reconnect(handle: &LinkHandle, link_name: &str, backoff_ms: &mu
 /// the daemon started.
 pub type LiveMtu = std::sync::Arc<std::sync::atomic::AtomicU16>;
 
+/// Settings handed from startup (`main.rs`) to `run`: mode, MTU seed, MSS
+/// clamping, scheduler config, control sockets and diagnostics settings.
 pub struct TunnelParams {
     pub mode: Mode,
     /// The tunnel MTU as computed once at startup. This is only the
@@ -654,6 +657,9 @@ async fn family_fallback_watch(idx: usize, links: Links) {
     }
 }
 
+/// Runs the tunnel over `links`: moves packets between the TUN device and the
+/// links, and starts the supporting tasks (probing, stats, control socket).
+/// Returns when the tunnel stops or a task fails.
 pub async fn run(
     tun: AsyncDevice,
     links: Vec<Link>,
@@ -1342,6 +1348,9 @@ pub(crate) struct OutboundFrame {
     plaintext: Vec<u8>,
 }
 
+/// Reads IP packets from the TUN device, optionally clamps TCP MSS, and
+/// queues each packet on `tx` for the sending side. If `tx` is full the packet
+/// is dropped and counted in `dropped_total`, so reading never stalls.
 async fn tun_reader(
     tun: Arc<AsyncDevice>,
     mtu: LiveMtu,
@@ -1436,6 +1445,7 @@ struct TxJob {
 }
 
 impl TxJob {
+    /// Wraps one outbound frame for a link's TX queue, stamping the enqueue time.
     fn new(ptype: PacketType, seq: u64, plaintext: Vec<u8>) -> Self {
         Self {
             ptype,
@@ -1480,6 +1490,7 @@ struct FecGate {
 }
 
 impl FecGate {
+    /// Creates a gate holding only the owner's seal token.
     fn new(ready: mpsc::Sender<fec::FecGroup>, unrecoverable: Arc<AtomicU64>) -> Arc<Self> {
         Arc::new(Self {
             outstanding: AtomicU32::new(1),
@@ -1508,12 +1519,15 @@ impl FecGate {
         self.release();
     }
 
+    /// Drops one token. The caller that drops the last one emits the group.
     fn release(&self) {
         if self.outstanding.fetch_sub(1, Ordering::AcqRel) == 1 {
             self.emit();
         }
     }
 
+    /// Sends the group's parity for transmission, or skips the group (counting
+    /// it as unrecoverable) if any member turned out to be a phantom.
     fn emit(&self) {
         let Some(group) = self.group.lock().unwrap().take() else {
             return;
@@ -1541,12 +1555,15 @@ struct FecMember {
 }
 
 impl FecMember {
+    /// Marks this member as having really reached the wire.
     fn mark_carried(&mut self) {
         self.carried = true;
     }
 }
 
 impl Drop for FecMember {
+    /// A member dropped without `mark_carried` poisons its group (see `FecGate`),
+    /// then releases its token either way.
     fn drop(&mut self) {
         if !self.carried {
             self.gate.phantom.store(true, Ordering::Release);
@@ -1571,6 +1588,8 @@ fn try_enqueue(q: &LinkTx, mut job: TxJob) -> std::result::Result<(), TrySendErr
 /// RTTs, long enough that each window holds many worker-batch samples.
 const CONGESTION_TICK: Duration = Duration::from_millis(100);
 
+/// Periodically feeds the per-link TX counters to the scheduler's congestion
+/// detector (`CONGESTION_TICK` apart).
 async fn congestion_loop(
     scheduler: Arc<std::sync::Mutex<Scheduler>>,
     counters: Vec<Arc<link::TxCounters>>,
@@ -1646,6 +1665,8 @@ struct LinkTx {
 /// Links in `Links` order: `TxQueues[i]` feeds link `i`'s worker.
 type TxQueues = Arc<Vec<LinkTx>>;
 
+/// Minimum delivery ratio, in parts per million, below which a link is not
+/// used as a spill target. 500_000 is 50%.
 const SPILL_MIN_DELIVERY_PPM: u32 = 500_000;
 
 /// Links to try, best first, when a packet cannot go to `from`: every
@@ -1711,6 +1732,7 @@ struct TxDispatcher {
 }
 
 impl TxDispatcher {
+    /// Counts one packet dropped before it could be queued.
     fn drop_job(&self) {
         self.dropped_total.fetch_add(1, Ordering::Relaxed);
     }
@@ -1985,6 +2007,7 @@ async fn link_tx_worker(idx: usize, mut rx: mpsc::Receiver<TxJob>, d: TxDispatch
 mod mmsg_tx {
     use super::*;
 
+    /// Batched-send state for the `sendmmsg` TX modes (see `TxSendMode`).
     pub(super) struct State {
         /// Cleared for good if the kernel reports `sendmmsg` unsupported.
         active: bool,
@@ -2003,6 +2026,7 @@ mod mmsg_tx {
     }
 
     impl State {
+        /// Starts with sendmmsg active, and GSO only if the mode asks for it.
         pub(super) fn new(mode: crate::config::TxSendMode) -> Self {
             Self {
                 active: mode != crate::config::TxSendMode::Sendto,
@@ -2804,6 +2828,7 @@ struct ThroughputTestReceiveState {
 }
 
 impl ThroughputTestReceiveState {
+    /// Starts with no test in progress.
     fn new() -> Self {
         Self {
             test_id: None,
@@ -2909,6 +2934,9 @@ pub(crate) struct RampResult {
     pub confirmed_mbps: f64,
 }
 
+/// Ramp parameters: start at 2 Mbps and double each step, for at most 12
+/// steps. A step passes if at least 90% of the target is delivered. After the
+/// first failure the result is backed off to 80% of the last passing rate.
 const RAMP_START_MBPS: f64 = 2.0;
 const RAMP_DOUBLING_FACTOR: f64 = 2.0;
 const RAMP_MAX_STEPS: usize = 12;
@@ -3302,6 +3330,9 @@ fn target_elapsed_for_bytes(bytes_sent: u64, target_mbps: f64) -> Duration {
     Duration::from_secs_f64(secs.max(0.0))
 }
 
+/// Sends a paced stream of `ThroughputTestData` frames on one link for
+/// `duration` at about `target_mbps`, then a few repeated final frames.
+/// The receiver reports the achieved rate back in a `ThroughputTestResult`.
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn send_throughput_test_stream(
     handle: LinkHandle,
@@ -3327,6 +3358,7 @@ pub(crate) async fn send_throughput_test_stream(
 
     let deadline = Instant::now() + duration;
 
+    /// Encrypts and sends one test frame of `payload_len` plaintext bytes.
     async fn send_one(
         handle: &LinkHandle,
         link_id: u8,
@@ -3437,6 +3469,9 @@ pub(crate) async fn send_throughput_test_reverse_request(
     handle.wg_send(&out).await.map(|_| ())
 }
 
+/// Handles one decrypted frame from link `idx`: dispatches on packet type
+/// (data to the receive pipeline, probes to the monitor, stats, FEC parity,
+/// throughput tests, version info, disconnect). `from` is the UDP source address.
 #[allow(clippy::too_many_arguments)]
 async fn handle_incoming(
     idx: usize,
@@ -4002,6 +4037,8 @@ fn advance_watermark(wm: &AtomicU64, seq: u64) {
     wm.fetch_max(seq.saturating_add(1), Ordering::Relaxed);
 }
 
+/// Highest sequence number delivered so far, or `None` if nothing yet. The stored
+/// value is one past the highest, so zero means none.
 fn watermark_value(wm: &AtomicU64) -> Option<u64> {
     wm.load(Ordering::Relaxed).checked_sub(1)
 }
@@ -4057,6 +4094,7 @@ struct ReorderCounters {
 }
 
 impl ReorderBuffer {
+    /// Creates an empty buffer that holds out-of-order frames for up to `window_ms`.
     fn new(window_ms: u64) -> Self {
         Self {
             window: Duration::from_millis(window_ms),
@@ -4066,6 +4104,7 @@ impl ReorderBuffer {
         }
     }
 
+    /// Copies this buffer's counters into the shared telemetry struct.
     fn publish(&self, stats: &crate::telemetry::RxPipelineStats) {
         let c = &self.counters;
         stats

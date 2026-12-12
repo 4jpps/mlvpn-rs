@@ -13,6 +13,8 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
+/// Top-level daemon configuration, deserialized from the TOML config file.
+/// Use `Config::load`, which also checks file permissions and validates.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Config {
     /// "server" or "client". Servers bind and wait for a handshake on each
@@ -105,6 +107,7 @@ impl Default for WebConfig {
     }
 }
 
+/// Which side of the tunnel this daemon is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Mode {
@@ -113,6 +116,7 @@ pub enum Mode {
 }
 
 impl Mode {
+    /// Lowercase name as written in the config file.
     pub fn as_str(self) -> &'static str {
         match self {
             Mode::Server => "server",
@@ -121,6 +125,7 @@ impl Mode {
     }
 }
 
+/// The `[tunnel]` table: the TUN device and its addressing.
 #[derive(Debug, Clone, Deserialize)]
 pub struct TunnelConfig {
     /// Name of the TUN device to create, e.g. "mlvpn0".
@@ -655,6 +660,8 @@ pub enum TxSendMode {
     SendmmsgGso,
 }
 
+/// One `[[links]]` entry: a physical path (interface, local and remote
+/// address) over which tunnel traffic is sent.
 #[derive(Debug, Clone, Deserialize)]
 pub struct LinkConfig {
     /// Human-readable name for logs/metrics, e.g. "fiber", "lte0".
@@ -743,6 +750,7 @@ fn default_probe_interval_ms() -> u64 {
     200
 }
 
+/// The `[logging]` table.
 #[derive(Debug, Clone, Deserialize)]
 pub struct LoggingConfig {
     /// tracing-subscriber EnvFilter directive, e.g. "info" or "mlvpn=debug".
@@ -770,6 +778,7 @@ impl Default for LoggingConfig {
     }
 }
 
+/// The `[control]` table: the local Unix socket used by `mlvpn-tui`.
 #[derive(Debug, Clone, Deserialize)]
 pub struct ControlConfig {
     /// Enable the local Unix-socket monitoring interface used by
@@ -1014,6 +1023,8 @@ impl Default for DiagnosticsConfig {
 }
 
 impl Config {
+    /// Reads, permission-checks, parses and validates the config at `path`.
+    /// Fails if the file is readable by group or other (it may hold private keys).
     pub fn load(path: &Path) -> Result<Self> {
         check_permissions(path)?;
         let raw = fs::read_to_string(path)
@@ -1024,6 +1035,8 @@ impl Config {
         Ok(cfg)
     }
 
+    /// Cross-field checks that serde types cannot express (ranges, duplicate
+    /// names, MTU limits). Called once by `load`.
     fn validate(&self) -> Result<()> {
         if self.links.is_empty() {
             return Err(MlvpnError::Config(
@@ -1200,6 +1213,8 @@ impl Config {
                 + crate::wireguard::WG_OVERHEAD_BYTES
                 + crate::wireguard::FAKE_IPV4_HEADER_LEN as u32
                 + 28 /* IPv4(20) + UDP(8); +20 more if the outer transport ends up on IPv6 */;
+            /// Common Ethernet path MTU, used only to decide whether to print an
+            /// oversized-tunnel-MTU warning.
             const TYPICAL_PHYSICAL_MTU: u32 = 1500;
             if mtu as u32 + outer_overhead > TYPICAL_PHYSICAL_MTU {
                 eprintln!(

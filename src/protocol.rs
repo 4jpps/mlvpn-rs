@@ -47,10 +47,15 @@
 
 use crate::error::{MlvpnError, Result};
 
+/// First byte of every frame; a cheap sanity check that decrypted bytes are an mlvpn frame.
 pub const MAGIC: u8 = 0x4D; // 'M'
+/// Frame format version. Bumped only for incompatible header changes.
 pub const VERSION: u8 = 1;
+/// Header size in bytes: magic, version, packet type, link id, 8-byte sequence.
 pub const HEADER_LEN: usize = 1 + 1 + 1 + 1 + 8;
 
+/// Frame type carried in the header's third byte. Numeric values are part of
+/// the wire format and must never be reused.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum PacketType {
@@ -166,6 +171,7 @@ impl PacketType {
     }
 }
 
+/// Decoded frame header (see the layout in the module docs).
 #[derive(Debug, Clone)]
 pub struct Header {
     pub ptype: PacketType,
@@ -190,10 +196,14 @@ impl Header {
         b
     }
 
+    /// Appends the wire form of this header to `out`.
     pub fn encode(&self, out: &mut Vec<u8>) {
         out.extend_from_slice(&self.to_bytes());
     }
 
+    /// Parses a header from the start of `buf`. Returns the header and the
+    /// remaining payload bytes. Fails on a short buffer, wrong magic, wrong
+    /// version or unknown packet type.
     pub fn decode(buf: &[u8]) -> Result<(Self, &[u8])> {
         if buf.len() < HEADER_LEN {
             return Err(MlvpnError::Protocol("frame shorter than header".into()));
@@ -234,8 +244,10 @@ pub struct ProbePayload {
 }
 
 impl ProbePayload {
+    /// Encoded size in bytes.
     pub const LEN: usize = 4 + 8;
 
+    /// Big-endian encoding: probe sequence, then timestamp.
     pub fn encode(&self) -> [u8; Self::LEN] {
         let mut out = [0u8; Self::LEN];
         out[0..4].copy_from_slice(&self.probe_seq.to_be_bytes());
@@ -243,6 +255,7 @@ impl ProbePayload {
         out
     }
 
+    /// Parses a probe payload; extra trailing bytes are ignored.
     pub fn decode(buf: &[u8]) -> Result<Self> {
         if buf.len() < Self::LEN {
             return Err(MlvpnError::Protocol("probe payload too short".into()));
@@ -284,8 +297,12 @@ pub struct StatsPayload {
 }
 
 impl StatsPayload {
+    /// Fixed width of the link name field on the wire.
     pub const NAME_LEN: usize = 16;
+    /// Size of the original payload, before `rx_bytes` was appended. Older peers
+    /// send this shorter form, and `decode` still accepts it.
     const LEGACY_LEN: usize = Self::NAME_LEN + 4 * 4 + 1;
+    /// Full encoded size in bytes.
     pub const LEN: usize = Self::LEGACY_LEN + 8;
 
     /// Truncate (to `NAME_LEN` bytes, on a UTF-8 boundary) and zero-pad a
@@ -300,6 +317,7 @@ impl StatsPayload {
         out
     }
 
+    /// Link name with the zero padding removed.
     pub fn name_str(&self) -> String {
         let end = self
             .name
@@ -309,6 +327,7 @@ impl StatsPayload {
         String::from_utf8_lossy(&self.name[..end]).into_owned()
     }
 
+    /// Big-endian encoding. A missing `rx_bytes` is sent as 0.
     pub fn encode(&self) -> [u8; Self::LEN] {
         let mut out = [0u8; Self::LEN];
         let mut off = 0;
@@ -328,6 +347,8 @@ impl StatsPayload {
         out
     }
 
+    /// Parses a stats payload. Accepts the shorter legacy form from older peers,
+    /// in which case `rx_bytes` is `None`.
     pub fn decode(buf: &[u8]) -> Result<Self> {
         if buf.len() < Self::LEGACY_LEN {
             return Err(MlvpnError::Protocol("stats payload too short".into()));
@@ -408,6 +429,7 @@ pub struct VersionInfoPayload {
 }
 
 impl VersionInfoPayload {
+    /// Fixed width of the version string field.
     pub const VERSION_LEN: usize = 16;
     /// Same size class as `VERSION_LEN` -- plenty for typical link names
     /// like "comcast"/"tmobile"/"starlink".
@@ -419,6 +441,7 @@ impl VersionInfoPayload {
     /// pattern (see `decode`'s own doc comment).
     pub const LEN: usize = Self::VERSION_LEN + 2 + Self::LINK_NAME_LEN + 2;
 
+    /// Truncates (on a UTF-8 boundary) and zero-pads a version string for the wire.
     pub fn encode_version(version: &str) -> [u8; Self::VERSION_LEN] {
         let mut out = [0u8; Self::VERSION_LEN];
         let mut end = version.len().min(Self::VERSION_LEN);
@@ -429,6 +452,7 @@ impl VersionInfoPayload {
         out
     }
 
+    /// Version string with the zero padding removed.
     pub fn version_str(&self) -> String {
         let end = self
             .version
@@ -468,6 +492,7 @@ impl VersionInfoPayload {
         Some(String::from_utf8_lossy(&self.primary_link_name[..end]).into_owned())
     }
 
+    /// Wire order: version, tunnel MTU, primary link name, live tunnel MTU.
     pub fn encode(&self) -> [u8; Self::LEN] {
         let mut out = [0u8; Self::LEN];
         out[..Self::VERSION_LEN].copy_from_slice(&self.version);
@@ -553,6 +578,8 @@ pub struct FecParityPayload {
 }
 
 impl FecParityPayload {
+    /// Wire form: group size, member sequence numbers, member lengths, parity
+    /// length, then the parity bytes.
     pub fn encode(&self) -> Vec<u8> {
         let group_size = self.member_seqs.len() as u8;
         let mut out = Vec::with_capacity(1 + self.member_seqs.len() * 10 + 2 + self.parity.len());
@@ -568,6 +595,8 @@ impl FecParityPayload {
         out
     }
 
+    /// Parses a parity payload. Checks that the buffer is long enough for the
+    /// group size and parity length it declares.
     pub fn decode(buf: &[u8]) -> Result<Self> {
         if buf.is_empty() {
             return Err(MlvpnError::Protocol("fec parity payload empty".into()));
@@ -632,8 +661,11 @@ pub struct ThroughputTestDataPayload {
 }
 
 impl ThroughputTestDataPayload {
+    /// Size of the fixed fields (test id and done flag) at the start of the payload.
     pub const HEADER_LEN: usize = 4 + 1;
 
+    /// Encodes the header fields and zero-pads to `total_len`, so the test stream
+    /// can fill packets to a chosen size.
     pub fn encode_padded(&self, total_len: usize) -> Vec<u8> {
         let mut out = vec![0u8; total_len.max(Self::HEADER_LEN)];
         out[0..4].copy_from_slice(&self.test_id.to_be_bytes());
@@ -641,6 +673,7 @@ impl ThroughputTestDataPayload {
         out
     }
 
+    /// Parses the fixed fields; any padding after them is ignored.
     pub fn decode(buf: &[u8]) -> Result<Self> {
         if buf.len() < Self::HEADER_LEN {
             return Err(MlvpnError::Protocol(
@@ -667,8 +700,10 @@ pub struct ThroughputTestResultPayload {
 }
 
 impl ThroughputTestResultPayload {
+    /// Encoded size in bytes.
     pub const LEN: usize = 4 + 4;
 
+    /// Big-endian encoding: test id, then achieved Mbps.
     pub fn encode(&self) -> [u8; Self::LEN] {
         let mut out = [0u8; Self::LEN];
         out[0..4].copy_from_slice(&self.test_id.to_be_bytes());
@@ -676,6 +711,7 @@ impl ThroughputTestResultPayload {
         out
     }
 
+    /// Parses a result payload.
     pub fn decode(buf: &[u8]) -> Result<Self> {
         if buf.len() < Self::LEN {
             return Err(MlvpnError::Protocol(
@@ -704,8 +740,10 @@ pub struct ThroughputTestReverseRequestPayload {
 }
 
 impl ThroughputTestReverseRequestPayload {
+    /// Encoded size in bytes.
     pub const LEN: usize = 4 + 4;
 
+    /// Big-endian encoding: test id, then duration in seconds.
     pub fn encode(&self) -> [u8; Self::LEN] {
         let mut out = [0u8; Self::LEN];
         out[0..4].copy_from_slice(&self.test_id.to_be_bytes());
@@ -713,6 +751,7 @@ impl ThroughputTestReverseRequestPayload {
         out
     }
 
+    /// Parses a reverse-request payload.
     pub fn decode(buf: &[u8]) -> Result<Self> {
         if buf.len() < Self::LEN {
             return Err(MlvpnError::Protocol(

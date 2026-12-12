@@ -1,3 +1,7 @@
+//! `mlvpnd`, the daemon binary: command-line parsing, logging setup and
+//! startup of the tunnel (see `tunnel.rs`). Also hosts operator subcommands
+//! such as key generation, firewall setup, link control and self-tests.
+
 use clap::{Parser, Subcommand, ValueEnum};
 use mlvpn::config::{self, Config};
 use mlvpn::error::{MlvpnError, Result};
@@ -12,6 +16,7 @@ use std::sync::Arc;
 use tracing_subscriber::EnvFilter;
 use tracing_subscriber::prelude::*;
 
+/// Command-line arguments for `mlvpnd`.
 #[derive(Parser)]
 #[command(name = "mlvpnd", version = env!("APP_VERSION"), about = "Multi-link VPN bonding daemon")]
 struct Cli {
@@ -19,6 +24,7 @@ struct Cli {
     command: Command,
 }
 
+/// Subcommands of `mlvpnd`.
 #[derive(Subcommand)]
 enum Command {
     /// Run the daemon using the given configuration file.
@@ -163,12 +169,15 @@ enum Command {
     },
 }
 
+/// Target state for the link enable/disable subcommand.
 #[derive(Clone, Copy, ValueEnum)]
 enum LinkEnableState {
     Enable,
     Disable,
 }
 
+/// Entry point: parses arguments and runs the chosen subcommand. `run`
+/// starts the daemon on a multi-threaded Tokio runtime.
 fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
 
@@ -719,6 +728,8 @@ fn init_logging(level: &str) -> Arc<LogRing> {
     log_ring
 }
 
+/// Generates a link keypair and prints the public key. The private key goes
+/// to `out` (created mode 0600) if given, otherwise it is printed to stdout.
 fn genkey(link: &str, out: Option<PathBuf>) -> anyhow::Result<()> {
     let kp = crypto::StaticKeypair::generate()?;
     match out {
@@ -754,6 +765,8 @@ fn genkey(link: &str, out: Option<PathBuf>) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Daemon startup: privileged setup first (TUN device, link sockets), then the
+/// tunnel data path via `tunnel::run`.
 async fn run(cfg: Config, log_ring: Arc<LogRing>) -> anyhow::Result<()> {
     tracing::info!(mode = ?cfg.mode, tunnel = %cfg.tunnel.name, "starting mlvpnd");
 
@@ -916,6 +929,7 @@ async fn run(cfg: Config, log_ring: Arc<LogRing>) -> anyhow::Result<()> {
         .map_err(anyhow::Error::from)
 }
 
+/// Creates the TUN device with the configured name, addresses, MTU and TX queue length.
 fn open_tun(cfg: &config::TunnelConfig, mtu: u16) -> Result<tun_rs::AsyncDevice> {
     let (addr, prefix) = parse_cidr(&cfg.address)?;
     let mut builder = tun_rs::DeviceBuilder::new()
@@ -942,6 +956,7 @@ fn open_tun(cfg: &config::TunnelConfig, mtu: u16) -> Result<tun_rs::AsyncDevice>
     Ok(dev)
 }
 
+/// Splits `addr/prefix` into the address string and prefix length.
 fn parse_cidr(s: &str) -> Result<(String, u8)> {
     let (addr, prefix) = s.split_once('/').ok_or_else(|| {
         MlvpnError::Config(format!(
