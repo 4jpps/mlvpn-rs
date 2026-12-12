@@ -39,6 +39,7 @@ pub struct LogRing {
 }
 
 impl LogRing {
+    /// Creates an empty ring.
     pub fn new() -> Self {
         Self {
             entries: Mutex::new(VecDeque::with_capacity(LOG_RING_CAPACITY)),
@@ -53,6 +54,7 @@ impl LogRing {
         }
     }
 
+    /// Appends a line, dropping the oldest one when the ring is full.
     fn push(&self, level: &str, target: Option<String>, message: String) {
         let seq = self.next_seq.fetch_add(1, Ordering::Relaxed);
         let unix_ts_ms = SystemTime::now()
@@ -163,12 +165,14 @@ pub struct LogRingLayer {
 }
 
 impl LogRingLayer {
+    /// Creates a layer that writes events into `ring`.
     pub fn new(ring: Arc<LogRing>) -> Self {
         Self { ring }
     }
 }
 
 impl<S: Subscriber> Layer<S> for LogRingLayer {
+    /// Copies INFO and above into the ring; DEBUG and TRACE are skipped.
     fn on_event(&self, event: &tracing::Event<'_>, _ctx: Context<'_, S>) {
         // tracing::Level's Ord is deliberately inverted from its
         // underlying discriminant (see tracing_core::metadata's own

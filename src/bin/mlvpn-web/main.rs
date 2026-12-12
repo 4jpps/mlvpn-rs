@@ -45,6 +45,7 @@ use std::thread;
 use std::time::Duration;
 
 const DEFAULT_CONFIG: &str = "/etc/mlvpn/mlvpn.toml";
+/// Most client connections handled at once.
 const MAX_CONNECTIONS: usize = 32;
 
 #[derive(Parser)]

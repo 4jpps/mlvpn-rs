@@ -27,6 +27,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::time::interval;
 
+/// How often the telemetry task takes a new sample.
 const SAMPLE_INTERVAL: Duration = Duration::from_millis(500);
 /// Rates and CPU are recomputed over at least this long a window; at
 /// the 500 ms sample cadence a shorter window is mostly quantization
@@ -38,6 +39,7 @@ const STARTUP_GRACE_SECS: u64 = 30;
 /// How long FAILOVER / recent-loss states linger after the triggering
 /// transition, so a brief blip is still visible at a glance.
 const HEALTH_HOLD_MS: u64 = 10_000;
+/// Per-link loss above this percentage counts as a lossy link for health.
 const LOSSY_LINK_PCT: f64 = 5.0;
 
 /// Receive-pipeline numbers published by `tunnel::rx_pipeline`.
@@ -58,6 +60,7 @@ pub struct RxPipelineStats {
 }
 
 impl RxPipelineStats {
+    /// Copies the current reorder-buffer counters into a plain snapshot.
     pub fn reorder_snapshot(&self) -> ReorderSnapshot {
         let g = |a: &AtomicU64| a.load(Ordering::Relaxed);
         ReorderSnapshot {
@@ -81,6 +84,7 @@ pub struct StaticConfig {
 }
 
 impl StaticConfig {
+    /// Describes the configured scheduling mode and related settings for display.
     pub fn from_scheduler(cfg: &SchedulerConfig) -> Self {
         let scheduler_mode = if cfg.follow_peer_primary {
             "follow-peer"
@@ -116,6 +120,7 @@ pub struct Telemetry {
 }
 
 impl Telemetry {
+    /// Creates telemetry with no samples yet; health starts as `Starting`.
     pub fn new(rx: Arc<RxPipelineStats>) -> Self {
         Self {
             events: EventRing::new(),
@@ -128,6 +133,7 @@ impl Telemetry {
         }
     }
 
+    /// Latest computed snapshot.
     pub fn current(&self) -> TelemetrySnapshot {
         self.cached.lock().unwrap().clone()
     }
@@ -137,6 +143,7 @@ impl Telemetry {
     }
 }
 
+/// Overall tunnel health shown to monitoring clients.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Health {
     Starting,
@@ -158,6 +165,7 @@ impl Health {
     }
 }
 
+/// Per-link inputs to the health calculation.
 #[derive(Debug, Clone)]
 pub struct LinkHealth {
     pub name: String,
@@ -167,6 +175,7 @@ pub struct LinkHealth {
     pub loss_pct: Option<f64>,
 }
 
+/// All inputs to the overall health calculation.
 #[derive(Debug)]
 pub struct HealthInput<'a> {
     pub uptime_secs: u64,
@@ -274,6 +283,7 @@ impl FailoverTracker {
         self.prev_primary = primary;
     }
 
+    /// Name of the last failed-over link if that happened within `HEALTH_HOLD_MS`.
     pub fn active(&self, now_ms: u64) -> Option<&str> {
         match &self.last {
             Some((t, name)) if now_ms.saturating_sub(*t) < HEALTH_HOLD_MS => Some(name),
@@ -291,6 +301,7 @@ pub fn rate_between(prev: u64, cur: u64, secs: f64) -> f64 {
     cur.saturating_sub(prev) as f64 / secs
 }
 
+/// TUN device counters at one instant, used to compute rates.
 #[derive(Clone, Copy)]
 struct TunSample {
     at: Instant,
@@ -301,6 +312,7 @@ struct TunSample {
     cpu_ticks: Option<u64>,
 }
 
+/// Turns successive TUN counter samples into rates and CPU percentage.
 #[derive(Default)]
 struct Sampler {
     last: Option<TunSample>,

@@ -8,12 +8,14 @@ use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::time::{Duration, Instant};
 
+/// Limits on request size, to keep memory use bounded on this small built-in server.
 pub const MAX_REQUEST_BYTES: usize = 8 * 1024;
 pub const MAX_BODY_BYTES: usize = 4 * 1024;
 pub const MAX_HEADERS: usize = 64;
 /// Total time allowed to receive a complete request, so a client that
 /// trickles bytes cannot hold a connection slot open.
 pub const REQUEST_DEADLINE: Duration = Duration::from_secs(10);
+/// Time allowed to write a response to a client.
 pub const WRITE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// For JSON and text: nothing may load or run.
@@ -58,6 +60,7 @@ impl Request {
     }
 }
 
+/// Reasons a request is rejected before it reaches a handler; each maps to an error response.
 #[derive(Debug, PartialEq, Eq)]
 pub enum ParseError {
     TooLarge,
@@ -69,6 +72,7 @@ pub enum ParseError {
 }
 
 impl ParseError {
+    /// The HTTP error response for this parse failure.
     pub fn response(&self) -> Response {
         match self {
             ParseError::TooLarge => Response::error(431, "request too large"),

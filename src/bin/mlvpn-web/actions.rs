@@ -22,8 +22,10 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+/// Set while an action is running, so only one runs at a time.
 static BUSY: AtomicBool = AtomicBool::new(false);
 
+/// Longest throughput test the dashboard may start, in seconds.
 pub const MAX_TEST_SECS: u32 = 15;
 
 #[derive(Deserialize)]
@@ -97,6 +99,9 @@ pub fn guard(settings: &Settings, req: &Request) -> Result<(), Response> {
     Ok(())
 }
 
+/// Handles a POST action request. Requires a client certificate name vouched
+/// for by a trusted proxy (local connections are view-only) and rejects the
+/// request if another action is still running.
 pub fn handle(settings: &Settings, state: &Mutex<Shared>, req: &Request, who: &Who) -> Response {
     if let Err(r) = guard(settings, req) {
         return r;
@@ -120,6 +125,7 @@ pub fn handle(settings: &Settings, state: &Mutex<Shared>, req: &Request, who: &W
     response
 }
 
+/// Runs the action named by the request path and returns the HTTP response.
 fn run(settings: &Settings, state: &Mutex<Shared>, req: &Request, who: &str) -> Response {
     match req.path.as_str() {
         "/api/v1/actions/link" => {
@@ -197,6 +203,7 @@ fn run(settings: &Settings, state: &Mutex<Shared>, req: &Request, who: &str) -> 
     }
 }
 
+/// True if the latest snapshot contains a link with this name.
 fn known_link(state: &Mutex<Shared>, name: &str) -> bool {
     state
         .lock()
@@ -206,6 +213,7 @@ fn known_link(state: &Mutex<Shared>, name: &str) -> bool {
         .is_some_and(|s| s.links.iter().any(|l| l.name == name))
 }
 
+/// Turns a rejected daemon command into a 409 response.
 fn refused(r: CommandResult) -> Response {
     Response::error(
         409,
@@ -238,6 +246,7 @@ pub fn command_socket(settings: &Settings) -> Option<PathBuf> {
     (found.len() == 1).then(|| found.remove(0))
 }
 
+/// Sends one command to the daemon's command socket and waits up to `timeout` for the result.
 fn send(settings: &Settings, cmd: &Command, timeout: Duration) -> Result<CommandResult, String> {
     let path = command_socket(settings)
         .ok_or("no command socket found: is [command] enabled = true in mlvpn.toml?")?;
