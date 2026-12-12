@@ -56,6 +56,7 @@ pub const MIN_WINDOW: Duration = Duration::from_millis(200);
 /// A link below this factor is reported as degraded.
 pub const DEGRADED_BELOW: f64 = 0.7;
 
+/// State of delivery-based weight reduction for a link.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
     Normal,
@@ -63,6 +64,7 @@ pub enum Phase {
     Recovering,
 }
 
+/// One comparison of what we offered a link against what the peer received on it.
 #[derive(Clone, Copy, Debug)]
 pub struct DeliverySample {
     pub offered_mbps: f64,
@@ -125,6 +127,8 @@ impl ReportWindow {
     }
 }
 
+/// Tracks a link's delivery factor: cuts it when the peer receives much less
+/// than was offered, holds it down, then recovers gradually.
 #[derive(Debug)]
 pub struct DeliveryTracker {
     factor: f64,
@@ -157,6 +161,7 @@ impl Default for DeliveryTracker {
 }
 
 impl DeliveryTracker {
+    /// Current weight multiplier for the link.
     pub fn factor(&self) -> f64 {
         self.factor
     }

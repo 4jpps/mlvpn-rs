@@ -6,6 +6,7 @@
 
 use thiserror::Error;
 
+/// Errors that can cross module boundaries in the daemon.
 #[derive(Debug, Error)]
 pub enum MlvpnError {
     #[error("configuration error: {0}")]
@@ -69,4 +70,5 @@ pub enum MlvpnError {
     ChannelClosed,
 }
 
+/// Result type using `MlvpnError`.
 pub type Result<T> = std::result::Result<T, MlvpnError>;

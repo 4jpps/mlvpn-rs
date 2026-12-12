@@ -112,6 +112,7 @@ fn mean_delta(sum: u64, prev_sum: u64, n: u64, prev_n: u64) -> u64 {
         .unwrap_or(0)
 }
 
+/// Tracks one link's congestion factor from its TX queue delay and send failures.
 #[derive(Debug)]
 pub struct CongestionTracker {
     factor: f64,
@@ -136,6 +137,7 @@ impl Default for CongestionTracker {
 }
 
 impl CongestionTracker {
+    /// Current weight multiplier for the link, between the minimum factor and 1.0.
     pub fn factor(&self) -> f64 {
         self.factor
     }

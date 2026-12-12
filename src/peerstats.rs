@@ -14,6 +14,7 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::Instant;
 
+/// The peer's own measurements of one link, as last reported in a `StatsShare` frame.
 #[derive(Debug, Clone)]
 pub struct PeerLinkStats {
     pub name: String,
@@ -46,6 +47,8 @@ impl PeerStatsTable {
         Self::default()
     }
 
+    /// Stores the latest report for our link `local_idx`, along with how many
+    /// bytes we had sent on it at that moment.
     pub fn update(&self, local_idx: u8, payload: &StatsPayload, local_tx_bytes: u64) {
         let mut map = self.0.lock().unwrap();
         map.insert(
@@ -64,6 +67,7 @@ impl PeerStatsTable {
         );
     }
 
+    /// Returns the latest report for our link `local_idx`, if any.
     pub fn get(&self, local_idx: u8) -> Option<PeerLinkStats> {
         self.0.lock().unwrap().get(&local_idx).cloned()
     }

@@ -96,12 +96,14 @@ pub struct ProcessStats {
     pub open_fds: Option<u64>,
 }
 
+/// Kernel clock ticks per second, used to convert CPU ticks to time (100 if unavailable).
 pub fn clock_ticks_per_sec() -> u64 {
     // SAFETY: sysconf has no preconditions.
     let v = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
     if v > 0 { v as u64 } else { 100 }
 }
 
+/// Reads this process's CPU time, thread count and memory use from /proc.
 pub fn read_process_stats() -> ProcessStats {
     let (cpu_ticks, threads) = std::fs::read_to_string("/proc/self/stat")
         .ok()
